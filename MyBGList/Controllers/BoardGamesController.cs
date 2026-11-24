@@ -24,7 +24,7 @@ namespace MyBGList.Controllers
         [HttpGet (Name = "GetBoardGames")]
         [HttpGet("/")]
         [ResponseCache(Location = ResponseCacheLocation.Any, Duration = 60)]
-        public async Task<RestDTO<BoardGame[]>> Get([FromQuery] RequestDTO input)
+        public async Task<RestDTO<BoardGame[]>> Get([FromQuery] RequestDTO<BoardGameDTO> input)
         {
             var query = _context.BoardGames.AsQueryable();
             if (!string.IsNullOrEmpty(input.FilterQuery))
