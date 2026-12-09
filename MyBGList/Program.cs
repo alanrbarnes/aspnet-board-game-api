@@ -122,7 +122,7 @@ app.UseAuthorization();
 app.MapGet("/error",
     [EnableCors("AnyOrigin")]
     [ResponseCache(NoStore = true)] 
-    (HttpContext context, ILogger logger) =>
+    (HttpContext context, ILogger<Program> logger) =>
     {
         var exceptionHandler = context.Features
             .Get<IExceptionHandlerPathFeature>();

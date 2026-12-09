@@ -1,6 +1,9 @@
 ## .gitignore for .NET / ASP.NET Core / Visual Studio projects
 ## Based on github/gitignore VisualStudio.gitignore (trimmed to what's relevant)
 
+# Ignore documentation and exercises
+/MyBGList/Docs/
+
 # ---------------------------------------------------------------------------
 # Visual Studio / IDE
 # ---------------------------------------------------------------------------
