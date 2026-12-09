@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using MyBGList.Attributes;
 using MyBGList.DTO;
 using MyBGList.Models;
+using MyBGList.Constants;
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Dynamic.Core;
 
@@ -26,6 +27,7 @@ namespace MyBGList.Controllers
         [ResponseCache(Location = ResponseCacheLocation.Any, Duration = 60)]
         public async Task<RestDTO<BoardGame[]>> Get([FromQuery] RequestDTO<BoardGameDTO> input)
         {
+            _logger.LogInformation(CustomLogEvents.BoardGamesController_Get, "Get method started.");
             var query = _context.BoardGames.AsQueryable();
             if (!string.IsNullOrEmpty(input.FilterQuery))
                 query = query.Where(b => b.Name.Contains(input.FilterQuery));

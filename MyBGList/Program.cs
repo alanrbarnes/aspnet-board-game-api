@@ -1,15 +1,47 @@
 using Microsoft.AspNetCore.Cors;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MyBGList;
+using MyBGList.Constants;
 using MyBGList.Models;
 using MyBGList.Swagger;
 
+// WebApplication.CreateBuilder adds the default logging providers
+// (Console, Debug, EventSource, and EventLog on Windows)
 var builder = WebApplication.CreateBuilder(args);
+
+// Remove all default providers, then add back only Console and Debug
+builder.Logging
+    .ClearProviders()
+.AddSimpleConsole()
+    .AddDebug();
+
+/*builder.Logging
+    .ClearProviders()
+    .AddSimpleConsole(options =>
+    {
+        options.SingleLine = true;
+        options.TimestampFormat = "HH:mm:ss ";
+        options.UseUtcTimestamp = true;
+    })
+    .AddDebug();*/
+
 
 // Add services to the container.
 
-builder.Services.AddControllers();
+//builder.Services.AddControllers();
+builder.Services.AddControllers(options => {
+    options.ModelBindingMessageProvider.SetValueIsInvalidAccessor(
+    (x) => $"The value '{x}' is invalid.");
+    options.ModelBindingMessageProvider.SetValueMustBeANumberAccessor(
+    (x) => $"The field {x} must be a number.");
+    options.ModelBindingMessageProvider.SetAttemptedValueIsInvalidAccessor(
+    (x, y) => $"The value '{x}' is not valid for {y}.");
+    options.ModelBindingMessageProvider.SetMissingKeyOrValueAccessor(
+    () => $"A value is required.");
+});
+
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection")
@@ -44,6 +76,9 @@ builder.Services.AddCors(options => {
         });
 });
 
+//builder.Services.Configure<ApiBehaviorOptions>(options =>
+//options.SuppressModelStateInvalidFilter = true);
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -74,7 +109,6 @@ else
     app.UseExceptionHandler("/error");
 }
 
-
 app.UseHttpsRedirection();
 
 app.UseCors();
@@ -87,8 +121,25 @@ app.UseAuthorization();
 
 app.MapGet("/error",
     [EnableCors("AnyOrigin")]
-    [ResponseCache(NoStore = true)] () =>
-    Results.Problem());
+    [ResponseCache(NoStore = true)] 
+    (HttpContext context, ILogger logger) =>
+    {
+        var exceptionHandler = context.Features
+            .Get<IExceptionHandlerPathFeature>();
+ 
+        var details = new ProblemDetails();
+        details.Detail = exceptionHandler?.Error.Message;
+        details.Extensions["traceId"] =
+            System.Diagnostics.Activity.Current?.Id
+              ?? context.TraceIdentifier;
+        details.Type =
+            "https://tools.ietf.org/html/rfc7231#section-6.6.1";
+        details.Status = StatusCodes.Status500InternalServerError;
+ 
+        // app.Logger.LogError(exceptionHandler?.Error, "An unhandled exception occurred.");
+        app.Logger.LogError(CustomLogEvents.Error_Get, exceptionHandler?.Error, "An unhandled exception occurred.");
+        return Results.Problem(details);
+    });
 
 app.MapGet("/error/test",
     [EnableCors("AnyOrigin")]
