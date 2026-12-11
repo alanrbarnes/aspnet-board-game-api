@@ -121,25 +121,49 @@ app.UseAuthorization();
 
 app.MapGet("/error",
     [EnableCors("AnyOrigin")]
-    [ResponseCache(NoStore = true)] 
-    (HttpContext context, ILogger<Program> logger) =>
+    [ResponseCache(NoStore = true)]
+    (HttpContext context) =>
     {
         var exceptionHandler = context.Features
             .Get<IExceptionHandlerPathFeature>();
- 
+        var error = exceptionHandler?.Error;
+
         var details = new ProblemDetails();
-        details.Detail = exceptionHandler?.Error.Message;
+        details.Detail = error?.Message;
         details.Extensions["traceId"] =
             System.Diagnostics.Activity.Current?.Id
               ?? context.TraceIdentifier;
-        details.Type =
-            "https://tools.ietf.org/html/rfc7231#section-6.6.1";
-        details.Status = StatusCodes.Status500InternalServerError;
- 
-        // app.Logger.LogError(exceptionHandler?.Error, "An unhandled exception occurred.");
-        app.Logger.LogError(CustomLogEvents.Error_Get, exceptionHandler?.Error, "An unhandled exception occurred.");
+
+        switch (error)
+        {
+            case NotImplementedException:
+                details.Type = "https://tools.ietf.org/html/rfc7231#section-6.6.2";
+                details.Status = StatusCodes.Status501NotImplemented;
+                break;
+            case TimeoutException:
+                details.Type = "https://tools.ietf.org/html/rfc7231#section-6.6.5";
+                details.Status = StatusCodes.Status504GatewayTimeout;
+                break;
+            default:
+                details.Type = "https://tools.ietf.org/html/rfc7231#section-6.6.1";
+                details.Status = StatusCodes.Status500InternalServerError;
+                break;
+        }
+
+        app.Logger.LogError(CustomLogEvents.Error_Get, error,
+            "An unhandled exception occurred.");
         return Results.Problem(details);
     });
+
+app.MapGet("/error/test/501",
+    [EnableCors("AnyOrigin")]
+    [ResponseCache(NoStore = true)] () =>
+    { throw new NotImplementedException("test 501"); });
+
+app.MapGet("/error/test/504",
+    [EnableCors("AnyOrigin")]
+    [ResponseCache(NoStore = true)] () =>
+    { throw new TimeoutException("test 504"); });
 
 app.MapGet("/error/test",
     [EnableCors("AnyOrigin")]
