@@ -14,8 +14,12 @@ var builder = WebApplication.CreateBuilder(args);
 // Remove all default providers, then add back only Console and Debug
 builder.Logging
     .ClearProviders()
-.AddSimpleConsole()
-    .AddDebug();
+    .AddSimpleConsole()
+    .AddDebug()
+    .AddApplicationInsights(
+        telemetry => telemetry.ConnectionString = 
+        builder.Configuration["Azure:ApplicationInsights:ConnectionString"],
+        loggerOptions => {});
 
 /*builder.Logging
     .ClearProviders()
