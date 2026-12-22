@@ -6,6 +6,10 @@ using System.Linq.Expressions;
 using System.Linq.Dynamic.Core;
 using System.ComponentModel.DataAnnotations;
 using MyBGList.Attributes;
+using Microsoft.Extensions.Caching.Distributed;   // IDistributedCache
+using MyBGList.Extensions;                        // TryGetValue<T> / Set<T> extension methods
+using System.Text.Json;                           // JsonSerializer (cache key)
+
 
 namespace MyBGList.Controllers
 {
@@ -14,19 +18,22 @@ namespace MyBGList.Controllers
     public class MechanicsController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
-
         private readonly ILogger<MechanicsController> _logger;
+        private readonly IDistributedCache _distributedCache;
 
         public MechanicsController(
             ApplicationDbContext context,
-            ILogger<MechanicsController> logger)
+            ILogger<MechanicsController> logger,
+            IDistributedCache distributedCache)
         {
             _context = context;
             _logger = logger;
+            _distributedCache = distributedCache;
         }
 
         [HttpGet(Name = "GetMechanics")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = 60)]
+        // [ResponseCache(Location = ResponseCacheLocation.Any, Duration = 60)]
+        [ResponseCache(CacheProfileName = "Any-60")]
         public async Task<RestDTO<Mechanic[]>> Get(
             [FromQuery] RequestDTO<MechanicDTO> input)
         {
@@ -34,14 +41,24 @@ namespace MyBGList.Controllers
             if (!string.IsNullOrEmpty(input.FilterQuery))
                 query = query.Where(b => b.Name.Contains(input.FilterQuery));
             var recordCount = await query.CountAsync();
-            query = query
+
+            /* Start added for distribued Cache */
+            Mechanic[]? result = null;                                                   // NEW
+            var cacheKey = $"{input.GetType()}-{JsonSerializer.Serialize(input)}";       // NEW
+            if (!_distributedCache.TryGetValue<Mechanic[]>(cacheKey, out result))        // NEW (extension method)
+            {
+                query = query  //moved inside if condition
                     .OrderBy($"{input.SortColumn} {input.SortOrder}")
                     .Skip(input.PageIndex * input.PageSize)
                     .Take(input.PageSize);
-
+                result = await query.ToArrayAsync();                                     // NEW
+                _distributedCache.Set(cacheKey, result, new TimeSpan(0, 0, 30));         // NEW (extension method, 30s absolute)
+            }
+            /* End added for distributed Cache */
+    
             return new RestDTO<Mechanic[]>()
             {
-                Data = await query.ToArrayAsync(),
+                Data = result!,
                 PageIndex = input.PageIndex,
                 PageSize = input.PageSize,
                 RecordCount = recordCount,

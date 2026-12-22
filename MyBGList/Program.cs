@@ -6,6 +6,9 @@ using MyBGList;
 using MyBGList.Constants;
 using MyBGList.Models;
 using MyBGList.Swagger;
+using Serilog;
+using Serilog.Sinks.MSSqlServer;
+using Serilog.Events;
 
 // WebApplication.CreateBuilder adds the default logging providers
 // (Console, Debug, EventSource, and EventLog on Windows)
@@ -14,12 +17,17 @@ var builder = WebApplication.CreateBuilder(args);
 // Remove all default providers, then add back only Console and Debug
 builder.Logging
     .ClearProviders()
-    .AddSimpleConsole()
-    .AddDebug()
-    .AddApplicationInsights(
-        telemetry => telemetry.ConnectionString = 
-        builder.Configuration["Azure:ApplicationInsights:ConnectionString"],
-        loggerOptions => {});
+    // .AddSimpleConsole()
+    .AddJsonConsole(options =>
+    {
+        options.TimestampFormat = "HH:mm";
+        options.UseUtcTimestamp = true;
+    })
+    .AddDebug();
+    // .AddApplicationInsights(
+    //     telemetry => telemetry.ConnectionString = 
+    //     builder.Configuration["Azure:ApplicationInsights:ConnectionString"],
+    //     loggerOptions => {});
 
 /*builder.Logging
     .ClearProviders()
@@ -31,19 +39,69 @@ builder.Logging
     })
     .AddDebug();*/
 
+// builder.Services.AddApplicationInsightsTelemetry();
+var fileTemplate = "{Timestamp:HH:mm:ss} [{Level:u3}] " +
+        "[{MachineName} #{ThreadId} {ThreadName}] " +
+        "{Message:lj}{NewLine}{Exception}";
+
+builder.Host.UseSerilog((ctx, lc) => {
+    lc.ReadFrom.Configuration(ctx.Configuration);
+    lc.Enrich.WithMachineName();
+    lc.Enrich.WithThreadId();
+    lc.Enrich.WithThreadName();
+    lc.WriteTo.File("Logs/log.txt", 
+        outputTemplate:  //optional output template
+        fileTemplate,
+        rollingInterval: RollingInterval.Day);  // the length of time between new log files
+    lc.WriteTo.File("Logs/errors.txt", 
+        outputTemplate:
+        fileTemplate,
+        restrictedToMinimumLevel: LogEventLevel.Error,
+        rollingInterval: RollingInterval.Day);
+    lc.WriteTo.MSSqlServer(
+        connectionString:
+          ctx.Configuration.GetConnectionString("DefaultConnection"),
+        sinkOptions: new MSSqlServerSinkOptions
+        {
+            TableName = "LogEvents",
+            AutoCreateSqlTable = true
+        },
+        columnOptions: new ColumnOptions()
+        {
+            AdditionalColumns = new SqlColumn[]
+            {
+                new SqlColumn()
+                {
+                    ColumnName = "SourceContext",
+                    PropertyName = "SourceContext",
+                    DataType = System.Data.SqlDbType.NVarChar
+                }
+            }
+        });
+},
+writeToProviders: true);
 
 // Add services to the container.
 
 //builder.Services.AddControllers();
 builder.Services.AddControllers(options => {
     options.ModelBindingMessageProvider.SetValueIsInvalidAccessor(
-    (x) => $"The value '{x}' is invalid.");
+        (x) => $"The value '{x}' is invalid.");
     options.ModelBindingMessageProvider.SetValueMustBeANumberAccessor(
-    (x) => $"The field {x} must be a number.");
+        (x) => $"The field {x} must be a number.");
     options.ModelBindingMessageProvider.SetAttemptedValueIsInvalidAccessor(
-    (x, y) => $"The value '{x}' is not valid for {y}.");
+        (x, y) => $"The value '{x}' is not valid for {y}.");
     options.ModelBindingMessageProvider.SetMissingKeyOrValueAccessor(
-    () => $"A value is required.");
+        () => $"A value is required.");
+
+    options.CacheProfiles.Add("NoCache",
+        new CacheProfile() { NoStore = true });
+
+    options.CacheProfiles.Add("Any-60", new CacheProfile()
+    {
+        Location = ResponseCacheLocation.Any,
+        Duration = 60
+    });
 });
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
@@ -79,6 +137,28 @@ builder.Services.AddCors(options => {
             cfg.WithMethods("GET");     // or WithMethods(HttpMethods.Get)
         });
 });
+
+builder.Services.AddResponseCaching(options =>
+{
+    options.MaximumBodySize = 32 * 1024 * 1024;
+    options.SizeLimit = 50 * 1024 * 1024;
+});
+
+builder.Services.AddMemoryCache();
+
+/*builder.Services.AddDistributedSqlServerCache(options =>
+{
+    options.ConnectionString =
+        builder.Configuration.GetConnectionString("DefaultConnection");
+    options.SchemaName = "dbo";
+    options.TableName = "AppCache";
+});*/
+builder.Services.AddStackExchangeRedisCache(options =>
+{
+    options.Configuration =
+        builder.Configuration["Redis:ConnectionString"];
+});
+
 
 //builder.Services.Configure<ApiBehaviorOptions>(options =>
 //options.SuppressModelStateInvalidFilter = true);
@@ -119,9 +199,45 @@ app.UseCors();
 
 app.UseAuthorization();
 
+app.UseResponseCaching();
+
+//Custom Default cache middleware
+/*app.Use((context, next) =>
+{
+    context.Response.Headers["cache-control"] = "no-cache, no-store";
+    return next.Invoke();
+});*/
+
+//Custom Default cache middleware, strongly typed
+app.Use((context, next) =>
+{
+    context.Response.GetTypedHeaders().CacheControl =
+        new Microsoft.Net.Http.Headers.CacheControlHeaderValue()
+        {  
+            NoCache = true,
+            NoStore = true
+        };
+    return next.Invoke();
+});
+
 //app.MapGet("/error", () => Results.Problem());
 
 //app.MapGet("/error/test", () => { throw new Exception("test"); });
+
+app.MapGet("/cache/test/1",
+    [EnableCors("AnyOrigin")]
+    (HttpContext context) =>
+    {
+        context.Response.Headers["cache-control"] = "no-cache, no-store";
+        return Results.Ok();
+    });
+
+app.MapGet("/cache/test/2",
+   [EnableCors("AnyOrigin")]
+   (HttpContext context) =>
+   {
+       return Results.Ok();
+   });
 
 app.MapGet("/error",
     [EnableCors("AnyOrigin")]
@@ -155,7 +271,7 @@ app.MapGet("/error",
         }
 
         app.Logger.LogError(CustomLogEvents.Error_Get, error,
-            "An unhandled exception occurred.");
+            "An unhandled exception occurred. {errorMessage}", error?.Message);
         return Results.Problem(details);
     });
 

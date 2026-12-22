@@ -6,6 +6,8 @@ using MyBGList.Models;
 using MyBGList.Constants;
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Dynamic.Core;
+using Microsoft.Extensions.Caching.Memory;
+using System.Text.Json;
 
 namespace MyBGList.Controllers
 {
@@ -16,32 +18,50 @@ namespace MyBGList.Controllers
         private readonly ApplicationDbContext _context;
         private readonly ILogger<BoardGamesController> _logger;
 
-        public BoardGamesController(ILogger<BoardGamesController> logger, ApplicationDbContext context)
+        private readonly IMemoryCache _memoryCache;
+        public BoardGamesController(ILogger<BoardGamesController> logger, 
+                                    ApplicationDbContext context,
+                                    IMemoryCache memoryCache)
         {
             _logger = logger;
             _context = context;
+            _memoryCache = memoryCache;
         }
 
         [HttpGet (Name = "GetBoardGames")]
         [HttpGet("/")]
-        [ResponseCache(Location = ResponseCacheLocation.Any, Duration = 60)]
-        public async Task<RestDTO<BoardGame[]>> Get([FromQuery] RequestDTO<BoardGameDTO> input)
+        [ResponseCache(CacheProfileName = "Any-60")] //added
+        //[ResponseCache(Location = ResponseCacheLocation.Any, Duration = 60)]
+        public async Task<RestDTO<BoardGame[]>> Get(
+                [FromQuery] RequestDTO<BoardGameDTO> input)
         {
             _logger.LogInformation(CustomLogEvents.BoardGamesController_Get, "Get method started.");
             var query = _context.BoardGames.AsQueryable();
             if (!string.IsNullOrEmpty(input.FilterQuery))
                 query = query.Where(b => b.Name.Contains(input.FilterQuery));
-            query = query
+            
+
+            var recordCount = await query.CountAsync();  //moved out of the return in the method
+
+            BoardGame[]? result = null;  //new
+            var cacheKey = $"{input.GetType()}--{JsonSerializer.Serialize(input)}";  //new
+            if (!_memoryCache.TryGetValue<BoardGame[]>(cacheKey, out result))  //new
+            {
+                query = query //moved inside if
                     .OrderBy($"{input.SortColumn} {input.SortOrder}")
                     .Skip(input.PageIndex * input.PageSize)
                     .Take(input.PageSize);
+                result = await query.ToArrayAsync();  //new
+                _memoryCache.Set(cacheKey, result, new TimeSpan(0, 0, 30));  //new
+            }
 
             return new RestDTO<BoardGame[]>()
             {
-                Data = await query.ToArrayAsync(),
+                //Data = await query.ToArrayAsync(), //moved to cache if condition
+                Data = result!, //new, use cache
                 PageIndex = input.PageIndex,
                 PageSize = input.PageSize,
-                RecordCount = await _context.BoardGames.CountAsync(),
+                RecordCount = recordCount,
                 Links = new List<LinkDTO> {
                 new LinkDTO(
                     Url.Action(
