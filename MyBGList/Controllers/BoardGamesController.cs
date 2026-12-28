@@ -30,7 +30,7 @@ namespace MyBGList.Controllers
 
         [HttpGet (Name = "GetBoardGames")]
         [HttpGet("/")]
-        [ResponseCache(CacheProfileName = "Any-60")] //added
+        [ResponseCache(CacheProfileName = "Client-120")] //added
         //[ResponseCache(Location = ResponseCacheLocation.Any, Duration = 60)]
         public async Task<RestDTO<BoardGame[]>> Get(
                 [FromQuery] RequestDTO<BoardGameDTO> input)
@@ -41,27 +41,32 @@ namespace MyBGList.Controllers
                 query = query.Where(b => b.Name.Contains(input.FilterQuery));
             
 
-            var recordCount = await query.CountAsync();  //moved out of the return in the method
+            // var recordCount = await query.CountAsync();  //moved out of the return in the method
+            // BoardGame[]? result = null;  //new
+            (int recordCount, BoardGame[]? result) dataTuple = (0, null);
+            // dataTuple.recordCount = 5;
 
-            BoardGame[]? result = null;  //new
+
             var cacheKey = $"{input.GetType()}--{JsonSerializer.Serialize(input)}";  //new
-            if (!_memoryCache.TryGetValue<BoardGame[]>(cacheKey, out result))  //new
+            // if (!_memoryCache.TryGetValue<BoardGame[]>(cacheKey, out result))  //new
+            if (!_memoryCache.TryGetValue(cacheKey, out dataTuple))  //new
             {
+                dataTuple.recordCount = await query.CountAsync();
                 query = query //moved inside if
                     .OrderBy($"{input.SortColumn} {input.SortOrder}")
                     .Skip(input.PageIndex * input.PageSize)
                     .Take(input.PageSize);
-                result = await query.ToArrayAsync();  //new
-                _memoryCache.Set(cacheKey, result, new TimeSpan(0, 0, 30));  //new
+                dataTuple.result = await query.ToArrayAsync();  //new
+                _memoryCache.Set(cacheKey, dataTuple, new TimeSpan(0, 0, 30));  //new
             }
 
             return new RestDTO<BoardGame[]>()
             {
                 //Data = await query.ToArrayAsync(), //moved to cache if condition
-                Data = result!, //new, use cache
+                Data = dataTuple.result!, //new, use cache
                 PageIndex = input.PageIndex,
                 PageSize = input.PageSize,
-                RecordCount = recordCount,
+                RecordCount = dataTuple.recordCount,
                 Links = new List<LinkDTO> {
                 new LinkDTO(
                     Url.Action(

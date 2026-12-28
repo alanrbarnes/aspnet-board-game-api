@@ -8,7 +8,8 @@ using System.ComponentModel.DataAnnotations;
 using MyBGList.Attributes;
 using Microsoft.Extensions.Caching.Distributed;   // IDistributedCache
 using MyBGList.Extensions;                        // TryGetValue<T> / Set<T> extension methods
-using System.Text.Json;                           // JsonSerializer (cache key)
+using System.Text.Json;
+// using Microsoft.OpenApi.Any;                           // JsonSerializer (cache key)
 
 
 namespace MyBGList.Controllers
@@ -33,7 +34,8 @@ namespace MyBGList.Controllers
 
         [HttpGet(Name = "GetMechanics")]
         // [ResponseCache(Location = ResponseCacheLocation.Any, Duration = 60)]
-        [ResponseCache(CacheProfileName = "Any-60")]
+        //[ResponseCache(CacheProfileName = "Any-60")]
+        [ResponseCache(Location = ResponseCacheLocation.Client, Duration = 120)]
         public async Task<RestDTO<Mechanic[]>> Get(
             [FromQuery] RequestDTO<MechanicDTO> input)
         {

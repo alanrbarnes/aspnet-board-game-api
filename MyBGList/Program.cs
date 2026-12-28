@@ -102,6 +102,12 @@ builder.Services.AddControllers(options => {
         Location = ResponseCacheLocation.Any,
         Duration = 60
     });
+    
+    options.CacheProfiles.Add("Client-120", new CacheProfile()
+    {
+        Location = ResponseCacheLocation.Client,
+        Duration = 120
+    });
 });
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
@@ -138,10 +144,12 @@ builder.Services.AddCors(options => {
         });
 });
 
+//Server Caching configuration
 builder.Services.AddResponseCaching(options =>
 {
-    options.MaximumBodySize = 32 * 1024 * 1024;
-    options.SizeLimit = 50 * 1024 * 1024;
+    options.MaximumBodySize = 128 * 1024 * 1024;
+    options.SizeLimit = 200 * 1024 * 1024;
+    options.UseCaseSensitivePaths = true;
 });
 
 builder.Services.AddMemoryCache();
